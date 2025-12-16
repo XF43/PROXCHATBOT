@@ -10,52 +10,39 @@
 <style>
 :root{--c:#00f5ff;--p:#7a00ff;--b:#050509}
 *{margin:0;padding:0;box-sizing:border-box}
-
 body{
   background:radial-gradient(circle at top,#0b1220,var(--b));
   height:100vh;display:flex;justify-content:center;align-items:center;
-  font-family:'Rajdhani',sans-serif;color:#fff;overflow:hidden
-}
-body::before{
-  content:"";position:fixed;inset:0;
-  background:
-  linear-gradient(90deg,rgba(0,245,255,.04) 1px,transparent 1px),
-  linear-gradient(rgba(0,245,255,.04) 1px,transparent 1px);
-  background-size:60px 60px
+  font-family:'Rajdhani',sans-serif;color:#fff
 }
 .box{
   width:380px;padding:30px;border-radius:25px;
-  background:rgba(255,255,255,.04);
+  background:rgba(255,255,255,.05);
   border:1px solid rgba(0,245,255,.25);
-  backdrop-filter:blur(15px);
-  box-shadow:0 0 40px rgba(0,245,255,.35);
-  text-align:center;z-index:1
+  box-shadow:0 0 40px rgba(0,245,255,.4);
+  text-align:center
 }
 h1{
   font-family:'Orbitron',sans-serif;
   background:linear-gradient(135deg,var(--c),var(--p));
-  -webkit-background-clip:text;-webkit-text-fill-color:transparent
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent
 }
-.status{color:var(--c);margin:10px 0;font-weight:bold}
+.status{margin:10px 0;color:var(--c);font-weight:bold}
 .wave-area{display:flex;justify-content:space-between;margin:25px 0}
-.wave{display:flex;align-items:center;height:50px}
+.wave{display:flex}
 .bar{
   width:6px;margin:0 3px;height:10px;
-  background:var(--c);border-radius:10px;transition:.1s
+  background:var(--c);border-radius:10px
 }
-.buttons{
-  display:flex;justify-content:center;gap:15px;margin-top:10px
-}
+.buttons{display:flex;gap:15px;justify-content:center}
 button{
   padding:12px 28px;border:none;border-radius:50px;
   font-family:'Orbitron',sans-serif;
   background:linear-gradient(135deg,var(--c),var(--p));
   color:#fff;cursor:pointer
 }
-button.mute{
-  background:linear-gradient(135deg,#ff3b3b,#b30000)
-}
-button:hover{box-shadow:0 0 30px rgba(0,245,255,.6)}
+.mute{background:linear-gradient(135deg,#ff4b4b,#b30000)}
 </style>
 </head>
 
@@ -66,14 +53,14 @@ button:hover{box-shadow:0 0 30px rgba(0,245,255,.6)}
 
   <div class="wave-area">
     <div>
-      <div style="font-size:12px">BOT</div>
+      <div>BOT</div>
       <div class="wave" id="botWave">
         <div class="bar"></div><div class="bar"></div>
         <div class="bar"></div><div class="bar"></div>
       </div>
     </div>
     <div>
-      <div style="font-size:12px;text-align:right">YOU</div>
+      <div style="text-align:right">YOU</div>
       <div class="wave" id="userWave">
         <div class="bar"></div><div class="bar"></div>
         <div class="bar"></div><div class="bar"></div>
@@ -83,106 +70,64 @@ button:hover{box-shadow:0 0 30px rgba(0,245,255,.6)}
 
   <div class="buttons">
     <button onclick="startListening()">🎤 Speak</button>
-    <button class="mute" onclick="toggleMute()" id="muteBtn">🔇 Mute</button>
+    <button class="mute" onclick="muteAndSend()">🔇 Mute</button>
   </div>
 </div>
 
 <script>
-const API_KEY = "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";
+const OPENAI_API_KEY = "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";
+const OPENAI_BASE_URL = "https://api.openai.com/v1/responses";
 
 const statusEl = document.getElementById("status");
-const userBars = document.querySelectorAll("#userWave .bar");
-const botBars  = document.querySelectorAll("#botWave .bar");
-const muteBtn  = document.getElementById("muteBtn");
-
-let isMuted = false;
-let lastText = "";
-let micStream = null;
-let audioCtx, analyser;
+let finalText = "";
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const recognition = new SR();
-recognition.lang = "en-US";
+const rec = new SR();
+rec.lang = "en-US";
 
-async function startListening(){
-  if(isMuted) return;
-
-  statusEl.innerText="Listening...";
-  recognition.start();
-
-  micStream = await navigator.mediaDevices.getUserMedia({audio:true});
-  audioCtx = new AudioContext();
-  const source = audioCtx.createMediaStreamSource(micStream);
-  analyser = audioCtx.createAnalyser();
-  analyser.fftSize = 256;
-  source.connect(analyser);
-
-  animateMic(userBars);
+function startListening(){
+  statusEl.innerText = "Listening...";
+  finalText = "";
+  rec.start();
 }
 
-recognition.onresult = e =>{
-  lastText = e.results[0][0].transcript;
+rec.onresult = e => {
+  finalText = e.results[0][0].transcript;
 };
 
-function toggleMute(){
-  if(!isMuted){
-    // MUTE
-    isMuted = true;
-    muteBtn.innerText="🔊 Unmute";
-    statusEl.innerText="Thinking...";
+async function muteAndSend(){
+  rec.stop();
+  statusEl.innerText = "Thinking...";
 
-    recognition.stop();
-    if(micStream){
-      micStream.getTracks().forEach(t=>t.stop());
-    }
-    sendToAI(lastText);
-  }else{
-    // UNMUTE
-    isMuted = false;
-    muteBtn.innerText="🔇 Mute";
-    statusEl.innerText="Mic Open";
+  if(!finalText){
+    statusEl.innerText = "No voice detected";
+    return;
   }
-}
 
-async function sendToAI(text){
-  if(!text) return;
-
-  const res = await fetch("https://api.openai.com/v1/chat/completions",{
+  const res = await fetch(OPENAI_BASE_URL,{
     method:"POST",
     headers:{
       "Content-Type":"application/json",
-      "Authorization":"Bearer "+API_KEY
+      "Authorization":"Bearer "+OPENAI_API_KEY
     },
     body:JSON.stringify({
-      model:"gpt-3.5-turbo",
-      messages:[
-        {role:"system",content:"You are PROX BOT, a voice AI assistant."},
-        {role:"user",content:text}
-      ]
+      model:"gpt-4.1-mini",
+      input: finalText
     })
   });
 
   const data = await res.json();
-  speak(data.choices[0].message.content);
+  const reply = data.output[0].content[0].text;
+
+  speak(reply);
 }
 
 function speak(text){
-  statusEl.innerText="PROX BOT Speaking...";
-  animateMic(botBars);
-
+  statusEl.innerText = "PROX BOT Speaking...";
   const msg = new SpeechSynthesisUtterance(text);
-  msg.lang="en-US";
-  msg.onend=()=>statusEl.innerText="DONE";
+  msg.lang = "en-US";
+  msg.onend = ()=> statusEl.innerText="DONE";
   speechSynthesis.speak(msg);
-}
-
-function animateMic(bars){
-  const interval = setInterval(()=>{
-    bars.forEach(b=>{
-      b.style.height = (10 + Math.random()*40)+"px";
-    });
-  },120);
-  setTimeout(()=>clearInterval(interval),3000);
 }
 </script>
 </body>
